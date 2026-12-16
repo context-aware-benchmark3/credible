@@ -1,0 +1,11 @@
+﻿@page "/authentication/{action}"
+
+@attribute [AllowAnonymous]
+
+<RemoteAuthenticatorView Action="@Action" />
+
+@code
+{
+    [Parameter, Required, EditorRequired]
+    public string Action { get; set; } = string.Empty;
+}

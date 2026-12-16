@@ -1,0 +1,134 @@
+﻿<MudDialog>
+    <DialogContent>
+        <Loader IsLoading="@_isLoading" />
+
+        <MudForm @bind-IsValid="@_isValid">
+            <ValidateFormOnLoad Disabled="@(_transform?.Uid == null)" />
+            @if (_transform != null)
+            {
+                <MudTextField T="string" Label="Name" @bind-Value="@_transform.Name" Required Immediate />
+            }
+        </MudForm>
+
+        <MudDivider Class="my-4" />
+
+        <MudGrid>
+            <MudItem xs="12" sm="6">
+                <MudStack>
+                    <div class="d-flex justify-space-between align-center">
+                        <MudText>Steps</MudText>
+                        <MudTooltip Text="Add Step">
+                            <MudIconButton Icon="@Icons.Material.Outlined.Add" Size="@Size.Small" OnClick="@HandleAddStep" />
+                        </MudTooltip>
+                    </div>
+
+                    @if (_transform != null && _handlers != null)
+                    {
+                        <ul ondragover="event.preventDefault();"
+                            ondragstart="event.dataTransfer.setData('', event.target.id); event.dataTransfer.effectAllowed = 'move';"
+                            tabindex="-1"
+                            class="d-flex flex-column gap-4 mt-1 overflow-auto steps-list">
+                            @foreach (var step in _transform.Steps.OrderBy(s => s.Order))
+                            {
+                                <li @key="step" class="step">
+                                    <div class="d-flex align-center gap-3">
+                                        <div class="d-flex gap-2" style="cursor: move" @ondragstart="() => _draggingStep = step" @ondragend="() => _draggingStep = null" draggable="true">
+                                            <MudText>@(step.Order + 1).</MudText>
+                                            <MudIcon Icon="@Icons.Material.Outlined.DragHandle" />
+                                        </div>
+                                        <MudText>
+                                            @(step.Name)
+                                        </MudText>
+                                        <div class="ml-auto">
+                                            <MudTooltip Text="Remove Step">
+                                                <MudIconButton Icon="@Icons.Material.Outlined.Delete" Size="Size.Small" OnClick="@(() => HandleRemoveStep(step))" />
+                                            </MudTooltip>
+                                        </div>
+                                    </div>
+
+                                    <div class="step-settings">
+                                        <MudForm>
+                                            <ValidateFormOnLoad Disabled="@(step.Uid == null)" />
+                                            <MudStack Spacing="2">
+                                                <MudTextField T="string" Label="Name" @bind-Value="@step.Name" />
+                                                <MudSelect T="string" Label="Type" @bind-Value="@step.Type">
+                                                    @foreach (var handlerType in _handlers)
+                                                    {
+                                                        <MudSelectItem Value="@handlerType.Name">
+                                                            @handlerType.Name
+                                                        </MudSelectItem>
+                                                    }
+                                                </MudSelect>
+                                                @if (_handlers.Find(x => x.Name == step.Type) is { Options: not null } handler)
+                                                {
+                                                    foreach (var option in handler.Options)
+                                                    {
+                                                        switch (option.Type)
+                                                        {
+                                                            case OptionType.String:
+                                                                <MudTextField T="string" Label="@option.Name" @bind-Value="@step.Options[option.Name]" />
+                                                                break;
+                                                            case OptionType.Number:
+                                                                <MudNumericField T="string" Label="@option.Name" @bind-Value="@step.Options[option.Name]" />
+                                                                break;
+                                                            case OptionType.Boolean:
+                                                                <MudSwitch T="string" Label="@option.Name" @bind-Checked="@step.Options[option.Name]" Converter="@(new SwitchConverter())" Color="Color.Primary" />
+                                                                break;
+                                                            case OptionType.Enum:
+                                                                if (option.EnumValues != null)
+                                                                {
+                                                                    <MudSelect T="string" Label="@option.Name" @bind-Value="@step.Options[option.Name]">
+                                                                        @foreach (var enumValue in option.EnumValues)
+                                                                        {
+                                                                            <MudSelectItem Value="@enumValue.Value">
+                                                                                @enumValue.Name
+                                                                            </MudSelectItem>
+                                                                        }
+                                                                    </MudSelect>
+                                                                }
+                                                                break;
+                                                        }
+                                                    }
+                                                }
+                                            </MudStack>
+                                        </MudForm>
+                                    </div>
+
+                                    @if (_draggingStep != null && _draggingStep != step)
+                                    {
+                                        <div class="droptarget top"
+                                             @ondrop="() => HandleDrop(step, true)"
+                                             ondragenter="event.target.classList.add('hover');"
+                                             ondragleave="event.target.classList.remove('hover');">
+                                        </div>
+                                        <div class="droptarget bottom"
+                                             @ondrop="() => HandleDrop(step, false)"
+                                             ondragenter="event.target.classList.add('hover');"
+                                             ondragleave="event.target.classList.remove('hover');">
+                                        </div>
+                                    }
+                                </li>
+                            }
+                        </ul>
+                    }
+                </MudStack>
+            </MudItem>
+            <MudItem xs="12" sm="6">
+                <MudStack>
+                    <MudText>Preview</MudText>
+                    <MudTextField T="string" Variant="Variant.Outlined" Lines="10" Label="Input" @bind-Value="@_previewInput" />
+                    <div class="d-flex justify-center">
+                        <MudTooltip Text="Refresh Preview">
+                            <MudIconButton Icon="@Icons.Material.Outlined.Refresh" OnClick="@UpdatePreviewAsync" Size="Size.Medium" />
+                        </MudTooltip>
+                    </div>
+                    <MudTextField T="string" Variant="Variant.Outlined" Lines="10" Label="Output" ReadOnly @bind-Value="@_previewOutput" Error="_previewError != null" ErrorText="@_previewError" />
+                </MudStack>
+            </MudItem>
+        </MudGrid>
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="@Cancel">Cancel</MudButton>
+        <MudButton Color="@Color.Primary" Disabled="@(!_isValid || _isLoading)" OnClick="@SubmitAsync">Save</MudButton>
+    </DialogActions>
+</MudDialog>

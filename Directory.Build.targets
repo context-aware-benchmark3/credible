@@ -1,0 +1,67 @@
+<Project>
+  <PropertyGroup>
+    <NpmInstallProject>$(MSBuildThisFileDirectory)build/NpmInstall.proj</NpmInstallProject>
+  </PropertyGroup>
+
+  <!-- Projects with a package.json are npm workspaces of the root package; install the whole workspace once per build. -->
+  <Target Name="NpmInstall" Condition="Exists('package.json') And '$(BuildingForLiveUnitTesting)' != 'true'">
+    <MSBuild Projects="$(NpmInstallProject)" Targets="Install" RemoveProperties="TargetFramework;RuntimeIdentifier" />
+  </Target>
+
+  <ItemGroup>
+    <NpmCompileInputFiles Include="$(NpmCompileInputs)" />
+  </ItemGroup>
+
+  <Target
+    Name="NpmCompile"
+    BeforeTargets="BeforeBuild"
+    DependsOnTargets="NpmInstall"
+    Inputs="@(NpmCompileInputFiles)"
+    Outputs="$(IntermediateOutputPath)npm-compile.stamp"
+    Condition="Exists('package.json') And '$(BuildingForLiveUnitTesting)' != 'true' And '$(NpmCompileInputs)' != ''"
+  >
+    <Exec Command="npm run build" />
+
+    <!-- Generated files need to be included manually, or they won't get picked up for the Blazor build targets -->
+    <ItemGroup>
+      <None Remove="**/*.css" />
+      <None Include="**/*.css" />
+      <None Remove="**/*.js" />
+      <None Include="**/*.js" />
+    </ItemGroup>
+
+    <WriteLinesToFile
+      File="$(IntermediateOutputPath)npm-compile.stamp"
+      Lines="@(NpmCompileInputFiles)"
+      Overwrite="true"
+    />
+  </Target>
+
+  <Target Name="NpmClean" AfterTargets="Clean" Condition="Exists('package.json')">
+    <RemoveDir Directories="node_modules" />
+  </Target>
+
+  <!--
+    Installs the git hooks (Husky.Net) and the root formatting tools on restore. Runs for a single project only.
+    Skipped when HUSKY=0 (e.g. CI) or when building outside a git checkout (e.g. Docker).
+  -->
+  <Target
+    Name="InstallGitHooks"
+    BeforeTargets="Restore;CollectPackageReferences"
+    Condition="'$(MSBuildProjectName)' == 'Credible.Shared' And '$(HUSKY)' != '0' And Exists('$(MSBuildThisFileDirectory).git')"
+  >
+    <Exec
+      Command="dotnet tool restore"
+      WorkingDirectory="$(MSBuildThisFileDirectory)"
+      StandardOutputImportance="Low"
+      StandardErrorImportance="High"
+    />
+    <Exec
+      Command="dotnet husky install"
+      WorkingDirectory="$(MSBuildThisFileDirectory)"
+      StandardOutputImportance="Low"
+      StandardErrorImportance="High"
+    />
+    <MSBuild Projects="$(NpmInstallProject)" Targets="Install" RemoveProperties="TargetFramework;RuntimeIdentifier" />
+  </Target>
+</Project>

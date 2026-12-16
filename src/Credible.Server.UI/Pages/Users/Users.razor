@@ -1,0 +1,64 @@
+﻿@page "/users"
+
+<PageHeader Title="Users" />
+
+<MudTable T="User"
+          @ref="@_table"
+          ServerData="@GetDataAsync"
+          Loading="@_isLoading"
+          Dense
+          Hover>
+    <ToolBarContent>
+        <MudTooltip Text="Create User">
+            <MudIconButton Icon="@Icons.Material.Filled.Add" OnClick="@CreateAsync"/>
+        </MudTooltip>
+        <MudSpacer/>
+        <MudTextField T="string"
+                      Value="@_searchValue"
+                      ValueChanged="SearchValueChangedAsync"
+                      Placeholder="Search"
+                      Adornment="@Adornment.Start"
+                      AdornmentIcon="@Icons.Material.Filled.Search"
+                      IconSize="@Size.Medium"
+                      Class="mt-0"
+                      Immediate
+                      DebounceInterval="500"/>
+    </ToolBarContent>
+    <ColGroup>
+        <col />
+        <col />
+        <col style="width: 1%;" />
+    </ColGroup>
+    <HeaderContent>
+        <MudTh>E-Mail</MudTh>
+        <MudTh>ID</MudTh>
+        <MudTh>Admin</MudTh>
+        <MudTh></MudTh>
+    </HeaderContent>
+    <RowTemplate>
+        <MudTd DataLabel="Name">@context.Email</MudTd>
+        <MudTd DataLabel="Uid">@context.Uid</MudTd>
+        <MudTd DataLabel="Administrator">@context.IsAdmin</MudTd>
+        <MudTd>
+            <div class="d-flex justify-end">
+                <MudTooltip Text="Edit">
+                    <MudIconButton Icon="@Icons.Material.Filled.Edit" OnClick="@(() => EditAsync(context))" />
+                </MudTooltip>
+                <MudTooltip Text="Delete">
+                    <MudIconButton Icon="@Icons.Material.Filled.Delete" OnClick="@(() => DeleteAsync(context))" />
+                </MudTooltip>
+            </div>
+        </MudTd>
+    </RowTemplate>
+    <NoRecordsContent>
+        <MudText>No matching records found</MudText>
+    </NoRecordsContent>
+    <LoadingContent>
+        <MudText>Loading...</MudText>
+    </LoadingContent>
+    <PagerContent>
+        <MudTablePager />
+    </PagerContent>
+</MudTable>
+
+<Loader IsLoading="@_isLoading" />

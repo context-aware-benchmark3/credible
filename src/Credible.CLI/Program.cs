@@ -1,0 +1,164 @@
+using System.CommandLine.Help;
+using Credible.CLI.Actions;
+using Credible.CLI.Api;
+using Credible.CLI.Commands;
+using Credible.CLI.Commands.Secret;
+using Credible.CLI.Configuration;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+using Spectre.Console;
+
+namespace Credible.CLI;
+
+public class Program
+{
+    public static async Task<int> Main(string[] args)
+    {
+        int result;
+
+        try
+        {
+            var services = new ServiceCollection();
+
+            var configurationManager = new ConfigurationManager();
+            // optional: everything can also come from environment variables or the command line
+            configurationManager.AddJsonFile("appsettings.json", optional: true);
+            configurationManager.AddEnvironmentVariables();
+
+            ConfigureServices(services, configurationManager);
+
+            // disposing flushes the console logger, which writes from a background queue
+            await using var serviceProvider = services.BuildServiceProvider(true);
+
+            result = await InvokeAsync(CreateRootCommand(serviceProvider), args, Console.Error);
+        }
+        catch (CliException ex)
+        {
+            result = ex.ExitCode;
+        }
+        catch (Exception ex)
+        {
+            await Console.Error.WriteLineAsync($"Unexpected error: {ex.Message}");
+            result = Globals.ExitCodes.UnknownError;
+        }
+
+        return result;
+    }
+
+    /// <summary>
+    /// Parses the arguments and runs the command; parse errors are written to <paramref name="error"/>.
+    /// </summary>
+    public static async Task<int> InvokeAsync(RootCommand rootCommand, string[] args, TextWriter error)
+    {
+        var parseResult = rootCommand.Parse(args);
+
+        // --help shows the help even when the rest of the command line is incomplete
+        if (parseResult.Errors.Count > 0 && parseResult.Action is not CustomHelpAction)
+        {
+            foreach (var parseError in parseResult.Errors)
+            {
+                await error.WriteLineAsync(parseError.Message);
+            }
+
+            return Globals.ExitCodes.InvalidArgument;
+        }
+
+        return await parseResult.InvokeAsync();
+    }
+
+    /// <summary>
+    /// Registers the CLI's services; tests replace single services (e.g. <see cref="IApiClient"/>) afterwards.
+    /// </summary>
+    public static void ConfigureServices(IServiceCollection services, IConfigurationManager configurationManager)
+    {
+        services.AddSingleton<IConfigurationManager>(configurationManager);
+        services.AddSingleton<IConfiguration>(sp => sp.GetRequiredService<IConfigurationManager>());
+
+        services.AddLogging(logging =>
+        {
+            // the same defaults as appsettings.json, which can override them (and is optional)
+            logging
+                .SetMinimumLevel(LogLevel.Warning)
+                .AddFilter("Credible", LogLevel.Information)
+                .AddConfiguration(configurationManager.GetSection("Logging"))
+                .AddCustomConsole();
+        });
+
+        services
+            .AddOptions<ServerOptions>()
+            .BindConfiguration(ServerOptions.Section)
+            .Configure(
+                (ServerOptions options, IConfiguration configuration) =>
+                {
+                    if (configuration["services:credible-server:https:0"] is { Length: > 0 } aspireUrl)
+                    {
+                        options.Url = aspireUrl;
+                    }
+                }
+            );
+
+        services.AddOptions<AuthenticationOptions>().BindConfiguration(AuthenticationOptions.Section);
+
+        services.AddSingleton<IAuthenticationService, AuthenticationService>();
+        services.AddSingleton<AuthenticatedMessageHandler>();
+        services.AddHttpClient<IAuthenticationApiClient, AuthenticationApiClient>().UseServerUrl();
+        services
+            .AddHttpClient<IApiClient, ApiClient>()
+            .UseServerUrl()
+            .AddHttpMessageHandler<AuthenticatedMessageHandler>();
+
+        services.AddSingleton<ICliEnvironment, CliEnvironment>();
+
+        services.AddSingleton<GetSecretCommand.GetSecretAction>();
+        services.AddSingleton<GetSecretFileCommand.GetSecretFileAction>();
+        services.AddSingleton<SetEnvVarCommand.SetEnvVarAction>();
+        services.AddSingleton<TestConnectionCommand.TestConnectionAction>();
+        services.AddSingleton<TransformCommand.TransformAction>();
+        services.AddSingleton<ListCommands.ListFoldersAction>();
+        services.AddSingleton<ListCommands.ListSecretsAction>();
+        services.AddSingleton<ListCommands.ListTransformsAction>();
+    }
+
+    public static RootCommand CreateRootCommand(IServiceProvider serviceProvider)
+    {
+        var rootCommand = new RootCommand("Credible CLI")
+        {
+            new SecretCommand(serviceProvider),
+            new FolderCommand(serviceProvider),
+            new TransformCommand(serviceProvider),
+            new TestConnectionCommand(serviceProvider),
+            new VerboseOption(serviceProvider),
+            new ServerOption(serviceProvider),
+            new ClientIdOption(serviceProvider),
+            new ClientSecretOption(serviceProvider),
+        };
+
+        rootCommand.SetAction(_ =>
+        {
+            AnsiConsole.Write(new FigletText("Credible CLI").Color(Color.Green));
+            Console.WriteLine("Pass --help for usage information.");
+        });
+
+        // customize help
+        foreach (var helpOption in rootCommand.Options.OfType<HelpOption>())
+        {
+            helpOption.Action = new CustomHelpAction((HelpAction)helpOption.Action!);
+        }
+
+        return rootCommand;
+    }
+}
+
+internal static class Extensions
+{
+    public static IHttpClientBuilder UseServerUrl(this IHttpClientBuilder builder)
+    {
+        return builder.ConfigureHttpClient(
+            (sp, client) =>
+            {
+                var serverUrl = sp.GetRequiredService<IOptions<ServerOptions>>().Value.Url;
+                client.BaseAddress = new Uri(serverUrl);
+            }
+        );
+    }
+}

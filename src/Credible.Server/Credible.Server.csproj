@@ -1,0 +1,95 @@
+﻿<Project Sdk="Microsoft.NET.Sdk.Web">
+  <PropertyGroup>
+    <TargetFramework>net11.0</TargetFramework>
+    <UserSecretsId>0245ceaa-9a52-40f4-82e8-89f48bdef5d8</UserSecretsId>
+    <DockerDefaultTargetOS>Linux</DockerDefaultTargetOS>
+    <DockerfileContext>..\..</DockerfileContext>
+    <DockerComposeProjectPath>..\..\docker-compose.dcproj</DockerComposeProjectPath>
+    <GenerateDocumentationFile>True</GenerateDocumentationFile>
+    <!--
+      AV0029/AV0030 ask for Asp.Versioning.OpenApi, which has no release for ASP.NET Core 11 / Microsoft.OpenApi 3 yet.
+      AddCredibleOpenApi (Infrastructure/OpenApi) stands in for it by registering one OpenAPI document per API version.
+    -->
+    <NoWarn>$(NoWarn);1591;AV0029;AV0030</NoWarn>
+    <ContainerRepository>loreggia/credible</ContainerRepository>
+    <ContainerBaseImage>mcr.microsoft.com/dotnet/aspnet:11.0</ContainerBaseImage>
+    <ContainerFamily>alpine</ContainerFamily>
+    <ContainerImageTag Condition="'$(ContainerImageTag)' == ''">latest</ContainerImageTag>
+    <RuntimeIdentifiers>win-x64;linux-x64</RuntimeIdentifiers>
+    <ContainerRuntimeIdentifier>linux-x64</ContainerRuntimeIdentifier>
+    <EnableSdkContainerDebugging>True</EnableSdkContainerDebugging>
+    <NpmCompileInputs>wwwroot/src/**/*.ts;wwwroot/src/**/*.scss</NpmCompileInputs>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ContainerPort Include="80" Type="tcp" />
+    <ContainerPort Include="443" Type="tcp" />
+    <ContainerEnvironmentVariable
+      Include="ASPNETCORE_ENVIRONMENT"
+      Value="Development"
+      Condition="'$(Configuration)' == 'Debug'"
+    />
+    <ContainerEnvironmentVariable
+      Include="ASPNETCORE_ENVIRONMENT"
+      Value="Production"
+      Condition="'$(Configuration)' != 'Debug'"
+    />
+    <ContainerEnvironmentVariable Include="ASPNETCORE_FORWARDEDHEADERS_ENABLED" Value="True" />
+    <ContainerEnvironmentVariable Include="ASPNETCORE_HTTPS_PORT" Value="443" />
+    <ContainerEnvironmentVariable
+      Include="ASPNETCORE_URLS"
+      Value="https://+:443;http://+:80"
+      Condition="'$(Configuration)' != 'Debug'"
+    />
+    <ContainerEnvironmentVariable
+      Include="ASPNETCORE_URLS"
+      Value="https://+:5000;http://+:5001"
+      Condition="'$(Configuration)' == 'Debug'"
+    />
+  </ItemGroup>
+
+  <ItemGroup>
+    <None Remove="data/**" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Content Remove="package.json" />
+    <None Include="package.json" />
+    <Content Remove="tsconfig.json" />
+    <None Include="tsconfig.json" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Asp.Versioning.Mvc.ApiExplorer" />
+    <PackageReference Include="FluentValidation.DependencyInjectionExtensions" />
+    <PackageReference Include="Microsoft.AspNetCore.Authentication.OpenIdConnect" />
+    <PackageReference Include="Microsoft.AspNetCore.Components.WebAssembly" />
+    <PackageReference Include="Microsoft.AspNetCore.Components.WebAssembly.Authentication" />
+    <PackageReference Include="Microsoft.AspNetCore.Components.WebAssembly.Server" />
+    <PackageReference Include="Microsoft.AspNetCore.Identity.EntityFrameworkCore" />
+    <PackageReference Include="Microsoft.AspNetCore.Identity.UI" />
+    <PackageReference Include="Microsoft.AspNetCore.OpenApi" />
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Design">
+      <PrivateAssets>all</PrivateAssets>
+    </PackageReference>
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Sqlite" />
+    <PackageReference Include="Microsoft.EntityFrameworkCore.SqlServer" />
+    <PackageReference Include="Microsoft.OpenApi" />
+    <PackageReference Include="Microsoft.VisualStudio.Azure.Containers.Tools.Targets" />
+    <PackageReference Include="Npgsql.EntityFrameworkCore.PostgreSQL" />
+    <PackageReference Include="OpenIddict.AspNetCore" />
+    <PackageReference Include="OpenIddict.EntityFrameworkCore" />
+    <PackageReference Include="OpenIddict.Quartz" />
+    <PackageReference Include="Quartz.Extensions.Hosting" />
+    <PackageReference Include="Scalar.AspNetCore" />
+    <PackageReference Include="SendGrid" />
+    <PackageReference Include="SQLitePCLRaw.lib.e_sqlite3" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Credible.Server.UI\Credible.Server.UI.csproj" />
+    <ProjectReference Include="..\Credible.ServiceDefaults\Credible.ServiceDefaults.csproj" />
+    <ProjectReference Include="..\Credible.Shared\Credible.Shared.csproj" />
+    <ProjectReference Include="..\Credible.Transforms\Credible.Transforms.csproj" />
+  </ItemGroup>
+</Project>

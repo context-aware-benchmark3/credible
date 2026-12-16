@@ -1,0 +1,146 @@
+using Credible.Server.Authentication;
+using Credible.Server.DataAccess;
+using Credible.Server.Extensions;
+using Credible.Server.Infrastructure;
+using Credible.Server.Infrastructure.OpenApi;
+using Credible.Server.Services;
+using Credible.Shared;
+using Credible.Transforms.Extensions;
+using FluentValidation;
+using Microsoft.AspNetCore.HttpOverrides;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Options;
+using Scalar.AspNetCore;
+using HttpOptions = Credible.Server.Infrastructure.HttpOptions;
+
+try
+{
+    var builder = WebApplication.CreateBuilder(args);
+
+    builder.AddServiceDefaults();
+
+    // configure services
+    var services = builder.Services;
+    var configuration = builder.Configuration;
+
+    var serverAssembly = typeof(Program).Assembly;
+
+    services.AddControllersWithViews(x => x.ModelBinderProviders.Insert(0, new MultipartJsonModelBinderProvider()));
+    services.AddRazorPages();
+
+    services
+        .AddOptions<HttpOptions>()
+        .BindConfiguration(HttpOptions.Section)
+        .ValidateDataAnnotations()
+        .ValidateOnStart();
+    services.Configure<ForwardedHeadersOptions>(x =>
+        x.ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto
+    );
+
+    services.AddCredibleOpenApi();
+
+    services.AddCredibleDatabase(configuration);
+
+    services.AddCredibleIdentity(configuration);
+
+    services.AddTransforms();
+
+    services.AddSingleton<UnhandledExceptionMiddleware>();
+
+    services.AddFeatureHandlers(serverAssembly);
+    services.AddValidatorsFromAssembly(serverAssembly);
+
+    services.AddHttpContextAccessor();
+    services.TryAddScoped<IClaimsPrincipalAccessor, HttpContextClaimsPrincipalAccessor>();
+
+    services.AddScoped<IFolderService, FolderService>();
+    services.AddScoped<IPermissionService, PermissionService>();
+    services.AddScoped<IOneTimeTokenService, OneTimeTokenService>();
+
+    // configure app
+    var app = builder.Build();
+
+    using var startupScope = app.Services.CreateScope();
+    var dbContext = startupScope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+    dbContext.Database.Migrate();
+    var httpOptions = startupScope.ServiceProvider.GetRequiredService<IOptions<HttpOptions>>();
+
+    // Configure the HTTP request pipeline.
+    app.UseForwardedHeaders();
+
+    if (!app.Environment.IsDevelopment())
+    {
+        app.UseExceptionHandler("/Error");
+
+        if (httpOptions.Value.EnableHsts)
+        {
+            // The default HSTS value is 30 days. You may want to change this for production scenarios, see https://aka.ms/aspnetcore-hsts.
+            app.UseHsts();
+        }
+    }
+
+    app.UseMiddleware<UnhandledExceptionMiddleware>();
+
+    if (httpOptions.Value.EnableHttpsRedirection)
+    {
+        app.UseHttpsRedirection();
+    }
+
+    app.UseBlazorFrameworkFiles();
+    app.UseStaticFiles();
+
+    app.UseRouting();
+
+    app.UseAuthentication();
+    app.UseAuthorization();
+
+    app.MapDefaultEndpoints();
+
+    app.MapRazorPages();
+    app.MapControllers();
+    app.MapFallbackToFile("index.html");
+
+    app.MapOpenApi();
+    app.MapScalarApiReference("/docs/", options =>
+    {
+        options
+            .AddPreferredSecuritySchemes("oidc")
+            .AddDefaultScopes("oidc", SharedGlobals.Scopes.Admin, SharedGlobals.Scopes.Api);
+    });
+
+    app.Run();
+
+    return 0;
+}
+catch (AggregateException ex) when (ex.InnerExceptions.All(iex => iex is OptionsValidationException))
+{
+    foreach (var iex in ex.InnerExceptions)
+    {
+        var validationEx = (OptionsValidationException)iex;
+        foreach (var failure in validationEx.Failures)
+        {
+            Console.Error.WriteLine($"Invalid configuration: {failure}");
+        }
+    }
+}
+catch (OptionsValidationException ex)
+{
+    foreach (var failure in ex.Failures)
+    {
+        Console.Error.WriteLine($"Invalid configuration: {failure}");
+    }
+}
+catch (HostAbortedException)
+{
+    return 0;
+}
+catch (Exception ex)
+{
+    Console.Error.WriteLine($"Unhandled exception: {ex}");
+}
+
+return 1;
+
+// make the generated Program class visible for integration testing
+public partial class Program;

@@ -1,0 +1,24 @@
+﻿@inject NavigationManager Navigation
+
+<AuthorizeView>
+    <Authorized>
+        <AppBarButton Href="/Identity/Account/Manage" ForceLoad>
+            Hello, @(context.User.Identity!.Name)
+        </AppBarButton>
+        <AppBarButton OnClick="@SignOut">
+            Sign out
+        </AppBarButton>
+    </Authorized>
+    <NotAuthorized>
+        <AppBarButton Href="/authentication/register">Register</AppBarButton>
+        <AppBarButton Href="/authentication/login">Sign in</AppBarButton>
+    </NotAuthorized>
+</AuthorizeView>
+
+@code
+{
+    private void SignOut()
+    {
+        Navigation.NavigateToLogout("authentication/logout");
+    }
+}

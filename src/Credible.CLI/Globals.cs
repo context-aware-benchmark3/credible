@@ -1,0 +1,60 @@
+global using System;
+global using System.CommandLine;
+global using System.CommandLine.Invocation;
+global using System.Net.Http.Json;
+global using Credible.CLI.Infrastructure;
+global using Credible.CLI.Options;
+global using Credible.Shared;
+global using Microsoft.Extensions.Logging;
+global using Microsoft.Extensions.Options;
+
+namespace Credible.CLI;
+
+public static class Globals
+{
+    public static class Commands
+    {
+        public const string Folder = "folder";
+        public const string GetSecret = "get";
+        public const string GetSecretFile = "get-file";
+        public const string List = "list";
+        public const string ListAlias = "ls";
+        public const string Secret = "secret";
+        public const string SecretAlias = "s";
+        public const string SetEnvVar = "set-env-var";
+        public const string SetEnvVarAlias = "var";
+        public const string TestConnection = "test-connection";
+        public const string TestConnectionAlias = "tc";
+        public const string Transform = "transform";
+        public const string TransformAlias = "t";
+    }
+
+    public static class ExitCodes
+    {
+        // keep in sync with the exit code table in README.md
+        public const int Success = 0;
+        public const int UnknownError = 1;
+        public const int InvalidArgument = 2;
+        public const int ConnectionFailed = 10;
+        public const int AuthenticationFailed = 11;
+        public const int PermissionDenied = 12;
+        public const int RequestFailed = 13;
+        public const int FileNotFound = 20;
+        public const int TransformFailed = 21;
+        public const int TransformNotFound = 22;
+        public const int SecretNotFound = 30;
+        public const int FolderNotFound = 31;
+    }
+
+    public static class GlobalOptions
+    {
+        public const string ClientId = "--client-id";
+        public const string ClientIdAlias = "-ci";
+        public const string ClientSecret = "--client-secret";
+        public const string ClientSecretAlias = "-cs";
+        public const string Server = "--server";
+        public const string ServerAlias = "-s";
+        public const string Verbose = "--verbose";
+        public const string VerboseAlias = "-v";
+    }
+}

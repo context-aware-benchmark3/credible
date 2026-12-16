@@ -1,0 +1,3 @@
+namespace Credible.Shared.Models.UserGroups;
+
+public record UserGroupDetailRequest(Guid Uid);

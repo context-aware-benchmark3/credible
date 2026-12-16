@@ -1,0 +1,266 @@
+# Credible
+
+[![CI](https://github.com/loreggia/credible/actions/workflows/ci.yml/badge.svg)](https://github.com/loreggia/credible/actions/workflows/ci.yml)
+[![GitHub release](https://github.com/loreggia/credible/actions/workflows/github-release.yml/badge.svg)](https://github.com/loreggia/credible/actions/workflows/github-release.yml)
+[![Docker release](https://github.com/loreggia/credible/actions/workflows/docker-release.yml/badge.svg)](https://github.com/loreggia/credible/actions/workflows/docker-release.yml)
+
+Credible is a secret/password manager server aimed for usage in CI/CD pipelines through its CLI access tool.
+
+- The **server** stores secrets (values and files) in folders, with permissions per user, user group and client.
+  It hosts the admin UI and the API, and is its own OpenID Connect provider.
+- The **CLI** authenticates as a client and fetches secrets in a pipeline, or injects them into files.
+
+# Installation
+
+## Server
+
+### Docker
+
+The image is [`loreggia/credible`](https://hub.docker.com/r/loreggia/credible).
+[`docker/docker-compose.yml`](docker/docker-compose.yml) is an example running the server with a PostgreSQL database
+behind a reverse proxy.
+
+### Self-hosted
+
+Download the server package from the [Releases](https://github.com/loreggia/credible/releases) page, configure it
+(see [Server configuration](#server-configuration)) and run `./Credible.Server` from its folder: `appsettings.json`
+is read from the current directory.
+
+The database schema is created and migrated on startup.
+
+## Server configuration
+
+The settings are read from `appsettings.json` and from environment variables, where `:` becomes `__`, e.g.
+`Credible:Database:Provider` is `Credible__Database__Provider`. They are checked on startup; if one is missing or
+invalid, the server prints `Invalid configuration: ...` and exits with code 1.
+
+| Setting                                                    | Default                              | Description                                                                                 |
+| ---------------------------------------------------------- | ------------------------------------ | ------------------------------------------------------------------------------------------- |
+| `Credible:Database:Provider`                               | `Sqlite`                             | `Sqlite`, `SqlServer` or `PostgreSql`                                                       |
+| `ConnectionStrings:Database`                               | `Data Source=credible.db`            | The connection string for the provider                                                      |
+| `Credible:Authentication:Authority`                        | **required**                         | The public URL of the server, e.g. `https://credible.example.com`                           |
+| `Credible:Authentication:UiRedirectUrls`                   |                                      | Additional redirect URLs for the admin UI's OAuth client, e.g. for an API tool              |
+| `Credible:Authentication:SigningCertificate:Path`          |                                      | A PFX file for signing the issued tokens, see [Token certificates](#token-certificates)     |
+| `Credible:Authentication:SigningCertificate:Password`      |                                      | The password of the PFX file                                                                |
+| `Credible:Authentication:SigningCertificate:Thumbprint`    |                                      | Instead of `Path`: the thumbprint of a certificate in the personal ("My") certificate store |
+| `Credible:Authentication:SigningCertificate:StoreLocation` | `CurrentUser`                        | The store for `Thumbprint`: `CurrentUser` or `LocalMachine`                                 |
+| `Credible:Authentication:EncryptionCertificate:...`        |                                      | The same for the certificate that encrypts the issued tokens                                |
+| `Credible:Authentication:AzureAd:IsEnabled`                | `false`                              | Allow signing in with Microsoft Entra ID (Azure AD)                                         |
+| `Credible:Authentication:AzureAd:TenantId`                 |                                      | The directory (tenant) ID                                                                   |
+| `Credible:Authentication:AzureAd:ApplicationId`            |                                      | The application (client) ID of the app registration                                         |
+| `Credible:Authentication:AzureAd:Instance`                 | `https://login.microsoftonline.com/` | The sign-in authority                                                                       |
+| `Credible:Email:Provider`                                  | `Smtp`                               | `Smtp` or `SendGrid`, for the account emails (e.g. password reset)                          |
+| `Credible:Email:FromAddress`                               | **required**                         | The sender address                                                                          |
+| `Credible:Email:FromName`                                  |                                      | The sender name                                                                             |
+| `ConnectionStrings:Smtp`                                   |                                      | `Endpoint=smtp://<user>:<password>@<host>:<port>`; user and password are optional           |
+| `Credible:Email:Smtp:EnableSsl`                            | `true`                               | Use TLS for SMTP                                                                            |
+| `Credible:Email:SendGrid:ApiKey`                           |                                      | The SendGrid API key                                                                        |
+| `Credible:Http:EnableHttpsRedirection`                     | `true`                               | Redirect HTTP requests to HTTPS                                                             |
+| `Credible:Http:EnableHsts`                                 | `true`                               | Send HSTS headers (not in the Development environment)                                      |
+
+For example, with PostgreSQL:
+
+```sh
+Credible__Database__Provider=PostgreSql
+ConnectionStrings__Database="Host=db;Database=credible;Username=credible;Password=..."
+Credible__Authentication__Authority=https://credible.example.com
+Credible__Email__FromAddress=credible@example.com
+ConnectionStrings__Smtp="Endpoint=smtp://user:password@smtp.example.com:587"
+```
+
+For Azure AD, add `<Authority>/signin-oidc` as a web redirect URI of the app registration.
+
+Behind a reverse proxy that terminates TLS, set `ASPNETCORE_FORWARDEDHEADERS_ENABLED=true` so that the server uses
+the proxy's `X-Forwarded-Proto` and `X-Forwarded-For` headers (by default they're only accepted from localhost), and
+`Credible__Http__EnableHttpsRedirection=false` if the proxy already redirects to HTTPS.
+
+### Token certificates
+
+The server signs and encrypts the tokens it issues (for the admin UI and the CLI) with two certificates. Without
+configured certificates it generates development certificates and stores them in the current user's certificate store,
+and outside the Development environment it warns about that on startup. Configure your own certificates when the store
+doesn't survive, e.g. in a container that's recreated on every update, or when you run several instances: otherwise
+all issued tokens become invalid, and users and pipelines have to sign in or request a token again.
+
+Each certificate needs an RSA key; create them e.g. with OpenSSL:
+
+```sh
+openssl req -x509 -newkey rsa:2048 -sha256 -nodes -days 3650 -subj "/CN=Credible Signing" \
+  -addext "keyUsage=critical,digitalSignature" -keyout signing.key -out signing.crt
+openssl pkcs12 -export -in signing.crt -inkey signing.key -out signing.pfx
+
+openssl req -x509 -newkey rsa:2048 -sha256 -nodes -days 3650 -subj "/CN=Credible Encryption" \
+  -addext "keyUsage=critical,keyEncipherment" -keyout encryption.key -out encryption.crt
+openssl pkcs12 -export -in encryption.crt -inkey encryption.key -out encryption.pfx
+```
+
+```sh
+Credible__Authentication__SigningCertificate__Path=/certs/signing.pfx
+Credible__Authentication__SigningCertificate__Password=...
+Credible__Authentication__EncryptionCertificate__Path=/certs/encryption.pfx
+Credible__Authentication__EncryptionCertificate__Password=...
+```
+
+In the Docker image the server runs as the user `app` (UID 1654), which needs to be able to read the mounted files.
+Keep the PFX files and their passwords as secret as the database: anyone with the signing certificate can issue valid
+tokens. Replacing a certificate invalidates the tokens issued with the old one.
+
+### First sign-in
+
+On every start the server writes a new admin token to stdout:
+
+```
+Token for administrative access (use as password): <token>
+```
+
+Sign in to the admin UI with any email address and this token as the password. If there's no user with that address,
+it's created, and the user is made an administrator. Then create the users, user groups and clients, and give them
+permissions on the folders. Keep the server's output private: anyone with the token can sign in as an administrator
+until the server restarts.
+
+## CLI
+
+Download the CLI package for your platform from the [Releases](https://github.com/loreggia/credible/releases) page
+(`credible-cli-<os>-<arch>.zip`, a single executable) and run `./Credible.CLI`. `--help` lists the commands and their
+options, e.g. `./Credible.CLI secret get --help`.
+
+`test-connection` checks the server URL and the client's credentials.
+
+### Configuration
+
+The CLI authenticates as a client created in the admin UI. Pass the server and the client's credentials as options,
+or as environment variables (e.g. pipeline secrets), or in an `appsettings.json` next to the executable:
+
+| Option            | Environment variable                     |
+| ----------------- | ---------------------------------------- |
+| `--server`        | `Credible__Server__Url`                  |
+| `--client-id`     | `Credible__Authentication__ClientId`     |
+| `--client-secret` | `Credible__Authentication__ClientSecret` |
+
+### Secrets
+
+Secrets are addressed by their path, `<folder>/<subfolder>/<secret>` (case-insensitive), e.g. `Apps/Web/DbPassword`.
+
+`secret get --secret <path> [--format <format>] [--variable <name>]` outputs a secret's value:
+
+| Format          | Output                                                                                     |
+| --------------- | ------------------------------------------------------------------------------------------ |
+| `raw` (default) | The value on stdout                                                                        |
+| `github`        | Masks the value in the job log and adds it to `$GITHUB_ENV`, for the following steps       |
+| `azure`         | Sets a secret Azure DevOps pipeline variable (`##vso[task.setvariable ...;issecret=true]`) |
+| `dotenv`        | A `.env` line, `NAME="value"`                                                              |
+| `shell`         | An `export NAME='value'` statement, e.g. for `eval "$(./Credible.CLI secret get ...)"`     |
+
+Every format except `raw` needs `--variable`.
+
+`secret get-file --secret <path> [--file <name>] [--out <path>]` downloads a file of a secret. `--file` can be
+omitted if the secret has only one file. `--out` is a file path, a directory (keeping the file's name) or `-` for
+stdout; by default the file is saved with its name in the current directory.
+
+`secret set-env-var --secret <path> --variable <name> [--user | --system]` sets an environment variable of the
+current user or the system (Windows only). Without `--user` or `--system` it's only set for the CLI process itself,
+so in pipelines use `secret get` with the `github` or `azure` format instead.
+
+### Listing
+
+`folder list`, `secret list [--folder <path>]` and `transform list` write one path or name per line, e.g. `Apps/Web/ConnectionString`,
+which can be passed to `secret get --secret`. Only folders and secrets the client can read are listed.
+
+### Transforms
+
+`transform -t <transform> -f <file> [-o <out-file>]` runs a transform defined in the admin UI on a file. Secret
+placeholders `${secret:<folder>/<secret>}`, e.g. `${secret:Apps/Web/ConnectionString}`, are replaced with the
+secret values, both in the file and in the values of the transform steps. Values set by a step are escaped by it
+(e.g. as a JSON string), values in the file are inserted as they are. The client needs read permission on the
+folders; if a secret can't be read the transform fails and the file is left unchanged. Pass `--keep-variables` to
+leave the placeholders as they are.
+
+The result is written with the file's encoding (UTF-8 without BOM if the file has no byte order mark), line
+endings and trailing newline.
+
+Clients can list and run transforms. Creating, viewing and editing them is done in the admin UI.
+
+A transform is a list of steps, each run by one of these handlers:
+
+| Handler    | Changes                                                                                              |
+| ---------- | ---------------------------------------------------------------------------------------------------- |
+| `JSON`     | The value at a JSONPath, e.g. `$.ConnectionStrings.Db`                                               |
+| `XML`      | The elements, attributes or text nodes selected by an XPath, e.g. `//add[@key='Db']/@value`          |
+| `KeyValue` | The value of a key in a `key=value` file such as `.env` or `.properties`; can add the key if missing |
+| `Text`     | Text matched literally or by a regular expression                                                    |
+
+Except for `JSON`, which re-serializes the document, the handlers keep the rest of the file as it is.
+
+### Exit codes
+
+Errors are written to stderr, and the exit code tells a pipeline what went wrong:
+
+| Code | Meaning                                                                      |
+| ---- | ---------------------------------------------------------------------------- |
+| 0    | Success                                                                      |
+| 1    | Unknown error                                                                |
+| 2    | Invalid arguments                                                            |
+| 10   | Could not connect to the server (unreachable, TLS error, timeout)            |
+| 11   | Authentication failed (wrong client ID or secret, or the token was rejected) |
+| 12   | Permission denied (the client has no access to the folder)                   |
+| 13   | The server rejected or failed the request                                    |
+| 20   | File not found (the input file of `transform`, or a file of a secret)        |
+| 21   | The transform failed                                                         |
+| 22   | Transform not found                                                          |
+| 30   | Secret not found                                                             |
+| 31   | Folder not found (or not readable)                                           |
+
+### Pipeline examples
+
+GitHub Actions, with the client's credentials in repository secrets:
+
+```yaml
+- name: Get secrets
+  env:
+    Credible__Server__Url: https://credible.example.com
+    Credible__Authentication__ClientId: ${{ secrets.CREDIBLE_CLIENT_ID }}
+    Credible__Authentication__ClientSecret: ${{ secrets.CREDIBLE_CLIENT_SECRET }}
+  run: |
+    curl -sSfL -o credible.zip https://github.com/loreggia/credible/releases/latest/download/credible-cli-linux-x64-aot.zip
+    unzip -q credible.zip
+    CLI=./credible-cli-linux-x64-aot/Credible.CLI
+    $CLI secret get --secret Apps/Web/DbPassword --format github --variable DB_PASSWORD
+    $CLI transform -t appsettings -f ./publish/appsettings.json
+- name: Deploy
+  run: ./deploy.sh # DB_PASSWORD is set, and masked in the log
+```
+
+Azure DevOps, with the client's credentials in secret pipeline variables (secret variables have to be mapped to the
+environment explicitly):
+
+```yaml
+- script: |
+    curl -sSfL -o credible.zip https://github.com/loreggia/credible/releases/latest/download/credible-cli-linux-x64-aot.zip
+    unzip -q credible.zip
+    ./credible-cli-linux-x64-aot/Credible.CLI secret get --secret Apps/Web/DbPassword --format azure --variable DbPassword
+  displayName: Get secrets
+  env:
+    Credible__Server__Url: https://credible.example.com
+    Credible__Authentication__ClientId: $(CredibleClientId)
+    Credible__Authentication__ClientSecret: $(CredibleClientSecret)
+- script: ./deploy.sh
+  env:
+    DB_PASSWORD: $(DbPassword)
+```
+
+# Credits
+
+- [Docker](https://www.docker.com)
+- [FluentValidation](https://fluentvalidation.net)
+- [IdentityModel](https://github.com/IdentityModel/IdentityModel)
+- [LibSassBuilder](https://github.com/johan-v-r/LibSassBuilder)
+- [Microsoft .NET](https://github.com/dotnet)
+- [MudBlazor](https://mudblazor.com/)
+- [Npgsql.EntityFrameworkCore.PostgreSQL](https://github.com/npgsql/efcore.pg)
+- [OpenIddict](https://github.com/openiddict)
+- [Quartz](https://www.quartz-scheduler.net)
+- [Scalar](https://scalar.com/)
+- [SendGrid](https://sendgrid.com)
+- [Spectre.Console](https://github.com/spectreconsole/spectre.console)
+- [SQLite](https://www.sqlite.org/index.html)
+- [TUnit](https://github.com/thomhurst/TUnit)

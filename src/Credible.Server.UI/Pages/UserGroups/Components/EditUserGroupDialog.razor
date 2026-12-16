@@ -1,0 +1,21 @@
+﻿<MudDialog ContentClass="relative">
+    <DialogContent>
+        <MudForm @bind-IsValid="@_isValid">
+            <ValidateFormOnLoad />
+            <MudStack Spacing="4">
+                <MudTextField T="string" @bind-Value="@UserGroup.Name" Label="Name" Required Immediate />
+                <MudSelect Label="Users" T="Guid" @bind-SelectedValues="@UserGroup.Users" MultiSelection MultiSelectionTextFunc="@GetUserSelectionText" TransformOrigin="@Origin.BottomCenter">
+                    @foreach (var user in Users)
+                    {
+                        <MudSelectItem T="Guid" Value="@user.Uid">@user.Email</MudSelectItem>
+                    }
+                </MudSelect>
+            </MudStack>
+        </MudForm>
+        <Loader IsLoading="@_isLoading" />
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="@Cancel">Cancel</MudButton>
+        <MudButton Color="@Color.Primary" Disabled="@(!_isValid || _isLoading)" OnClick="@Submit">Save</MudButton>
+    </DialogActions>
+</MudDialog>
